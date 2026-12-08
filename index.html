@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>GPS 实时监控与轨迹回放 - 281A02190BA2D1C9</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      background: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 紧凑顶部栏 */
+    .header {
+      background: #0f172a;
+      color: #fff;
+      padding: 6px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .header h1 {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge {
+      font-size: 10px;
+      background: #1e293b;
+      color: #94a3b8;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid #334155;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 130px;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 4px;
+      background: #1e293b;
+      padding: 2px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      padding: 4px 9px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: transparent;
+      color: #cbd5e1;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+    .tab-btn.active { background: #2563eb; color: #fff; }
+
+    /* 紧凑工具栏 */
+    .toolbar {
+      background: #1e293b;
+      color: #f8fafc;
+      padding: 5px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      border-top: 1px solid #334155;
+      flex-shrink: 0;
+      max-height: 112px;
+      overflow-y: auto;
+    }
+    .toolbar label { font-size: 11px; color: #cbd5e1; white-space: nowrap; }
+    .toolbar input, .toolbar select {
+      padding: 4px 6px;
+      border-radius: 4px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 11.5px;
+      min-width: 0;
+    }
+    .toolbar input[type="datetime-local"] { color-scheme: dark; font-size: 11px; }
+    .inp-dev { width: 148px; }
+
+    .toolbar button {
+      padding: 4px 10px;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 600;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+    .btn-green { background: #10b981; color: #fff; }
+    .btn-green:hover { background: #059669; }
+    .btn-red { background: #ef4444; color: #fff; }
+    .btn-red:hover { background: #dc2626; }
+    .btn-amber { background: #d97706; color: #fff; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-blue:hover { background: #1d4ed8; }
+    .btn-gray { background: #475569; color: #fff; }
+    .btn-gray:hover { background: #334155; }
+    .btn-off { background: #64748b !important; }
+
+    /* 回放进度条 */
+    .replay-bar {
+      background: #f8fafc;
+      padding: 4px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+    .replay-bar input[type="range"] { flex: 1; cursor: pointer; accent-color: #2563eb; height: 18px; }
+
+    /* 精简信息面板（无MQTT状态、无经纬度行，最大程度留出地图空间） */
+    .info-bar {
+      background: #fff;
+      padding: 6px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      padding: 4px 7px;
+      min-width: 0;
+    }
+    .addr-card {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 4px 8px;
+    }
+    .addr-card .k {
+      font-size: 10.5px;
+      color: #64748b;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .addr-card .v {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .addr-card .v.expanded {
+      white-space: normal;
+      word-break: break-all;
+    }
+    .card:not(.addr-card) .k {
+      font-size: 10px;
+      color: #64748b;
+      line-height: 1.2;
+    }
+    .card:not(.addr-card) .v {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tag-ok { color: #059669; }
+    .tag-warn { color: #d97706; }
+    .error-text { color: #dc2626; font-weight: 700; }
+
+    /* 地图占满剩余全部高度 */
+    #map {
+      flex: 1;
+      width: 100%;
+      min-height: 180px;
+    }
+
+    /* 手机不同分辨率适配 */
+    @media (max-width: 640px) {
+      .header { padding: 5px 8px; }
+      .header h1 { font-size: 13px; }
+      .badge { display: none; }
+      .tab-btn { padding: 3px 7px; font-size: 11px; }
+
+      .toolbar { padding: 5px 8px; gap: 4px; max-height: 92px; }
+      .toolbar input, .toolbar select { padding: 3px 5px; font-size: 11px; }
+      .toolbar button { padding: 3px 8px; font-size: 11px; }
+      .inp-dev { width: 116px; }
+
+      .info-bar { padding: 4px 8px; gap: 4px; }
+      .card:not(.addr-card) .v { font-size: 10.5px; }
+      .addr-card .v { font-size: 11.5px; }
+    }
+
+    @media (max-height: 540px) and (orientation: landscape) {
+      .info-bar {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding: 3px 8px;
+      }
+      .addr-card {
+        grid-column: span 2;
+      }
+      .toolbar {
+        max-height: 58px;
+      }
+    }
+
+    /* 高可见度定位点图标（不依赖外部图片） */
+    .gps-pin {
+      position: relative;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      transform: translate(-50%, -50%);
+    }
+    .gps-pin.live { background: #ef4444; }
+    .gps-pin.replay { background: #16a34a; }
+    .gps-pin::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(239, 68, 68, 0.24);
+      pointer-events: none;
+    }
+    .gps-pin.replay::after { background: rgba(22, 163, 74, 0.24); }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="header-left">
+      <h1>🛰️ GPS 定位与轨迹回放</h1>
+      <span class="badge">281A02190BA2D1C9</span>
+    </div>
+    <div class="mode-tabs">
+      <button class="tab-btn active" id="tab-live" onclick="switchMode('live')">实时监控</button>
+      <button class="tab-btn" id="tab-replay" onclick="switchMode('replay')">轨迹回放</button>
+    </div>
+  </div>
+
+  <!-- 实时监控工具栏（隐藏 Broker/Topic/账号/密码输入框，默认自动连接，绿色=已连接，红色=已断开） -->
+  <div class="toolbar" id="liveToolbar">
+    <button class="btn-red" id="btn-mqtt-toggle" onclick="toggleMQTT()">已断开</button>
+    <button class="btn-blue" id="btn-follow-live" onclick="toggleFollow()">跟随: 开</button>
+    <button class="btn-blue" id="btn-zoom-live" onclick="toggleAutoZoom()">缩放: 开</button>
+  </div>
+
+  <!-- 轨迹回放工具栏 -->
+  <div class="toolbar" id="replayToolbar" style="display:none;">
+    <input type="text" class="inp-dev" id="deviceId" value="281A02190BA2D1C9" placeholder="设备 ID">
+    <label for="startTime">起:</label>
+    <input type="datetime-local" id="startTime">
+    <label for="endTime">止:</label>
+    <input type="datetime-local" id="endTime">
+    <button class="btn-gray" onclick="setQuickRange(1)">1小时</button>
+    <button class="btn-gray" onclick="setQuickRange(6)">6小时</button>
+    <button class="btn-gray" onclick="setQuickRange('today')">今天</button>
+    <button class="btn-blue" onclick="loadAndPlay()">查询</button>
+    <button class="btn-gray" id="btn-playpause" onclick="togglePlayPause()" style="display:none;">暂停</button>
+    <button class="btn-gray" id="btn-replay" onclick="replayTrack()" style="display:none;">重播</button>
+    <select id="speedSelect" onchange="changeSpeed()" style="display:none;">
+      <option value="300" selected>1x</option>
+      <option value="150">2x</option>
+      <option value="60">5x</option>
+    </select>
+    <button class="btn-blue" id="btn-follow-replay" onclick="toggleFollow()">跟随: 开</button>
+    <button class="btn-blue" id="btn-zoom-replay" onclick="toggleAutoZoom()">缩放: 开</button>
+  </div>
+
+  <!-- 回放进度条 -->
+  <div class="replay-bar" id="replayBar">
+    <span id="progressText" style="min-width:68px; font-weight:600;">0 / 0</span>
+    <input type="range" id="seekSlider" min="0" max="0" value="0" oninput="onSeek(this.value)">
+  </div>
+
+  <!-- 精简信息面板：仅保留地址 + 关键遥测 -->
+  <div class="info-bar">
+    <div class="card addr-card" onclick="toggleAddressExpand()" title="点击展开/收起完整地址">
+      <div class="k">定位地址</div>
+      <div class="v" id="addressText">正在初始化地图...</div>
+    </div>
+    <div class="card">
+      <div class="k">定位 / 卫星</div>
+      <div class="v" id="fixSatsText">--</div>
+    </div>
+    <div class="card">
+      <div class="k">速度 / 航向</div>
+      <div class="v" id="speedCourseText">--</div>
+    </div>
+    <div class="card">
+      <div class="k">电压 / 时间</div>
+      <div class="v" id="vbattTimeText">--</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <!-- 高德配置：已填入你的 TEST Key 与安全密钥 -->
+  <script>
+    const AMAP_KEY = '523912688191ae032cf6400bb66a4e0a';
+    window._AMapSecurityConfig = {
+      securityJsCode: '5975463de92f91df69334584f3e9a043'
+    };
+  </script>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=523912688191ae032cf6400bb66a4e0a&plugin=AMap.Geocoder"></script>
+
+  <script>
+    // ==========================================
+    // 1. MQTT 默认连接配置（不显示在界面上）
+    // ==========================================
+    const MQTT_CONFIG = {
+      broker: 'wss://odeead5f.ala.cn-shenzhen.emqxsl.cn:8084/mqtt',
+      topic: 'tracker/281A02190BA2D1C9/location',
+      username: 'le',
+      password: '123456'
+    };
+
+    // ==========================================
+    // 2. 坐标转换：WGS-84 -> GCJ-02
+    // ==========================================
+    const PI = Math.PI;
+    const AXIS = 6378245.0;
+    const OFFSET = 0.00669342162296594323;
+
+    function outOfChina(lat, lng) {
+      return lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271;
+    }
+
+    function transformLat(x, y) {
+      let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+      ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+      ret += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+      ret += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+      return ret;
+    }
+
+    function transformLng(x, y) {
+      let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+      ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+      ret += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+      ret += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+      return ret;
+    }
+
+    function wgs84ToGcj02(wgsLat, wgsLng) {
+      if (outOfChina(wgsLat, wgsLng)) return [wgsLat, wgsLng];
+      let dLat = transformLat(wgsLng - 105.0, wgsLat - 35.0);
+      let dLng = transformLng(wgsLng - 105.0, wgsLat - 35.0);
+      const radLat = wgsLat / 180.0 * PI;
+      let magic = Math.sin(radLat);
+      magic = 1 - OFFSET * magic * magic;
+      const sqrtMagic = Math.sqrt(magic);
+      dLat = (dLat * 180.0) / ((AXIS * (1 - OFFSET)) / (magic * sqrtMagic) * PI);
+      dLng = (dLng * 180.0) / (AXIS / sqrtMagic * Math.cos(radLat) * PI);
+      return [wgsLat + dLat, wgsLng + dLng];
+    }
+
+    function createPinMarker(lngLat, modeClass, titleText) {
+      const el = document.createElement('div');
+      el.className = `gps-pin ${modeClass}`;
+      return new AMap.Marker({
+        position: lngLat,
+        content: el,
+        offset: new AMap.Pixel(0, 0),
+        zIndex: 120,
+        title: titleText,
+        map: map
+      });
+    }
+
+    // ==========================================
+    // 3. 速度自适应缩放计算
+    // ==========================================
+    function calcTargetZoomBySpeed(speedMs) {
+      const v = Number(speedMs);
+      if (Number.isNaN(v) || v < 0) return 16;
+      if (v < 0.8) return 17;
+      if (v < 3.0) return 16;
+      if (v < 8.0) return 15;
+      if (v < 16.0) return 14;
+      return 13;
+    }
+
+    let autoZoom = true;
+    let lastAutoZoomAt = 0;
+    let lastTargetZoom = null;
+    let isProgrammaticZoom = false;
+
+    function syncAutoZoomButtons() {
+      const text = autoZoom ? '缩放: 开' : '缩放: 关';
+      const btnLive = document.getElementById('btn-zoom-live');
+      const btnReplay = document.getElementById('btn-zoom-replay');
+      if (btnLive) {
+        btnLive.textContent = text;
+        btnLive.classList.toggle('btn-off', !autoZoom);
+      }
+      if (btnReplay) {
+        btnReplay.textContent = text;
+        btnReplay.classList.toggle('btn-off', !autoZoom);
+      }
+    }
+
+    function toggleAutoZoom() {
+      autoZoom = !autoZoom;
+      lastTargetZoom = null;
+      syncAutoZoomButtons();
+    }
+
+    function applySpeedAutoZoom(speedMs, lngLat) {
+      if (!autoZoom || !map) return;
+      const targetZoom = calcTargetZoomBySpeed(speedMs);
+      const now = Date.now();
+      const curZoom = map.getZoom();
+
+      if (targetZoom !== lastTargetZoom && Math.abs(targetZoom - curZoom) >= 1 && now - lastAutoZoomAt > 2500) {
+        lastTargetZoom = targetZoom;
+        lastAutoZoomAt = now;
+        isProgrammaticZoom = true;
+        map.setZoomAndCenter(targetZoom, lngLat, false, 300);
+        setTimeout(() => { isProgrammaticZoom = false; }, 350);
+      }
+    }
+
+    // ==========================================
+    // 4. 全局状态与地图初始化
+    // ==========================================
+    const SUPABASE_URL = 'https://evlhoyscjlprjndlthsu.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV2bGhveXNjamxwcmpuZGx0aHN1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3ODQ5MTUsImV4cCI6MjExMTM2MDkxNX0.EnjV6DpqgCykExSaK1fLFCMLArpKIIhAWknod7kTCbw';
+
+    const initGcj = wgs84ToGcj02(23.3596668, 116.7388458);
+    let currentMode = 'live';
+    let autoFollow = true;
+
+    let map = null;
+    let geocoder = null;
+    let liveMarker = null;
+
+    let replayMarker = null;
+    let replayPolyline = null;
+    let replayTrackData = [];
+    let replayLngLats = [];
+    let replayTimer = null;
+    let isPaused = false;
+    let replayIndex = 0;
+    let replayStepMs = 300;
+
+    let mqttClient = null;
+    let isMQTTConnected = false;
+    let manualDisconnect = false;
+    let lastGeocodeAt = 0;
+    let lastCoordKey = '';
+    let lastAddress = '--';
+
+    function setMQTTButtonState(state) {
+      const btn = document.getElementById('btn-mqtt-toggle');
+      if (!btn) return;
+      btn.classList.remove('btn-green', 'btn-red', 'btn-amber');
+      if (state === 'connected') {
+        isMQTTConnected = true;
+        btn.textContent = '已连接';
+        btn.classList.add('btn-green');
+        btn.title = '当前已连接，点击断开 MQTT';
+      } else if (state === 'connecting') {
+        isMQTTConnected = false;
+        btn.textContent = '连接中...';
+        btn.classList.add('btn-amber');
+        btn.title = '正在连接 MQTT...';
+      } else {
+        isMQTTConnected = false;
+        btn.textContent = '已断开';
+        btn.classList.add('btn-red');
+        btn.title = '当前已断开，点击连接 MQTT';
+      }
+    }
+
+    function toggleAddressExpand() {
+      const el = document.getElementById('addressText');
+      if (el) el.classList.toggle('expanded');
+    }
+
+    function toLocalInputValue(dateObj) {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+    }
+
+    function setQuickRange(rangeType) {
+      const now = new Date();
+      let start = new Date();
+      if (rangeType === 'today') {
+        start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      } else {
+        start = new Date(now.getTime() - Number(rangeType) * 3600 * 1000);
+      }
+      document.getElementById('startTime').value = toLocalInputValue(start);
+      document.getElementById('endTime').value = toLocalInputValue(now);
+    }
+
+    window.addEventListener('load', () => {
+      setQuickRange('today');
+      syncAutoZoomButtons();
+
+      if (typeof AMap !== 'undefined') {
+        map = new AMap.Map('map', {
+          zoom: 16,
+          center: [initGcj[1], initGcj[0]],
+          viewMode: '2D'
+        });
+
+        map.on('zoomend', () => {
+          if (!isProgrammaticZoom && autoZoom) {
+            autoZoom = false;
+            syncAutoZoomButtons();
+          }
+        });
+
+        window.addEventListener('resize', () => {
+          if (map) map.resize();
+        });
+
+        geocoder = new AMap.Geocoder({
+          radius: 100,
+          extensions: 'base'
+        });
+
+        liveMarker = createPinMarker([initGcj[1], initGcj[0]], 'live', '实时定位 - 281A02190BA2D1C9');
+
+        reverseGeocode(initGcj[0], initGcj[1], true);
+      } else {
+        document.getElementById('addressText').innerHTML = '<span class="error-text">高德地图 SDK 加载失败</span>';
+      }
+
+      // 默认网页打开自动连接 MQTT
+      connectMQTT();
+    });
+
+    function switchMode(mode) {
+      currentMode = mode;
+      document.getElementById('tab-live').classList.toggle('active', mode === 'live');
+      document.getElementById('tab-replay').classList.toggle('active', mode === 'replay');
+      document.getElementById('liveToolbar').style.display = mode === 'live' ? 'flex' : 'none';
+      document.getElementById('replayToolbar').style.display = mode === 'replay' ? 'flex' : 'none';
+      document.getElementById('replayBar').style.display = (mode === 'replay' && replayLngLats.length > 0) ? 'flex' : 'none';
+
+      if (mode === 'live') {
+        if (replayTimer) {
+          clearInterval(replayTimer);
+          replayTimer = null;
+        }
+        if (replayMarker && map) map.remove(replayMarker);
+        if (replayPolyline && map) map.remove(replayPolyline);
+        replayMarker = null;
+        replayPolyline = null;
+
+        if (liveMarker && map) liveMarker.show();
+        const cur = liveMarker ? liveMarker.getPosition() : null;
+        if (cur && autoFollow && map) map.setCenter([cur.lng, cur.lat]);
+      } else {
+        if (liveMarker && map) liveMarker.hide();
+      }
+      if (map) map.resize();
+    }
+
+    function toggleFollow() {
+      autoFollow = !autoFollow;
+      const text = autoFollow ? '跟随: 开' : '跟随: 关';
+      document.getElementById('btn-follow-live').textContent = text;
+      document.getElementById('btn-follow-replay').textContent = text;
+      document.getElementById('btn-follow-live').classList.toggle('btn-off', !autoFollow);
+      document.getElementById('btn-follow-replay').classList.toggle('btn-off', !autoFollow);
+
+      if (autoFollow && map) {
+        if (currentMode === 'live' && liveMarker) {
+          const p = liveMarker.getPosition();
+          if (p) map.setCenter([p.lng, p.lat]);
+        } else if (currentMode === 'replay' && replayLngLats[replayIndex]) {
+          map.setCenter(replayLngLats[replayIndex]);
+        }
+      }
+    }
+
+    function formatShortTime(unixSec) {
+      if (!unixSec) return '--';
+      const d = new Date(Number(unixSec) * 1000);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function updateTelemetryCards(d) {
+      const fixedHtml = d.fixed
+        ? '<span class="tag-ok">已定位</span>'
+        : '<span class="tag-warn">未定位</span>';
+      const satsText = d.sats !== undefined && d.sats !== null ? ` · ${d.sats}颗` : '';
+      document.getElementById('fixSatsText').innerHTML = `${fixedHtml}${satsText}`;
+
+      const speedKmh = (d.speed !== undefined && d.speed !== null)
+        ? `${(Number(d.speed) * 3.6).toFixed(1)}km/h`
+        : '--';
+      const courseDeg = (d.course !== undefined && d.course !== null)
+        ? `${Number(d.course).toFixed(0)}°`
+        : '--';
+      document.getElementById('speedCourseText').textContent = `${speedKmh} · ${courseDeg}`;
+
+      const voltText = (d.vbatt !== undefined && d.vbatt !== null)
+        ? `${(Number(d.vbatt) / 1000).toFixed(2)}V`
+        : '--';
+      const timeRaw = d.ts !== undefined ? d.ts : d.gps_ts;
+      const timeText = timeRaw !== undefined ? formatShortTime(timeRaw) : '--';
+      document.getElementById('vbattTimeText').textContent = `${voltText} · ${timeText}`;
+    }
+
+    function reverseGeocode(gcjLat, gcjLng, force = false) {
+      if (!geocoder) return;
+      const key = `${gcjLat.toFixed(4)},${gcjLng.toFixed(4)}`;
+      const now = Date.now();
+      if (!force && key === lastCoordKey && now - lastGeocodeAt < 10000) return;
+      if (!force && now - lastGeocodeAt < 3000) return;
+
+      lastCoordKey = key;
+      lastGeocodeAt = now;
+      document.getElementById('addressText').textContent = '正在解析地址...';
+
+      geocoder.getAddress([gcjLng, gcjLat], (status, result) => {
+        if (status === 'complete' && result.regeocode) {
+          lastAddress = result.regeocode.formattedAddress || '未获取到详细地址';
+          document.getElementById('addressText').textContent = lastAddress;
+        } else {
+          lastAddress = '地址解析失败（请检查高德 Key、安全密钥或配额）';
+          document.getElementById('addressText').textContent = lastAddress;
+        }
+      });
+    }
+
+    // ==========================================
+    // 5. MQTT 实时监控逻辑（不绘制轨迹）
+    // ==========================================
+    function toggleMQTT() {
+      if (isMQTTConnected || (mqttClient && mqttClient.connecting)) {
+        disconnectMQTT();
+      } else {
+        connectMQTT();
+      }
+    }
+
+    function connectMQTT() {
+      let brokerUrl = MQTT_CONFIG.broker.trim();
+      const topic = MQTT_CONFIG.topic.trim();
+      const username = MQTT_CONFIG.username.trim();
+      const password = MQTT_CONFIG.password.trim();
+
+      if (/^wss?:\/\/[^\/]+$/.test(brokerUrl)) {
+        brokerUrl = brokerUrl + '/mqtt';
+      }
+
+      manualDisconnect = false;
+      setMQTTButtonState('connecting');
+
+      const options = {
+        clientId: 'web_gps_' + Math.random().toString(16).slice(2, 10),
+        clean: true,
+        connectTimeout: 6000,
+        reconnectPeriod: 4000
+      };
+      if (username) options.username = username;
+      if (password) options.password = password;
+
+      if (mqttClient) {
+        mqttClient.removeAllListeners();
+        mqttClient.end(true);
+        mqttClient = null;
+      }
+
+      mqttClient = mqtt.connect(brokerUrl, options);
+
+      mqttClient.on('connect', () => {
+        setMQTTButtonState('connected');
+        mqttClient.subscribe(topic, { qos: 0 }, (err) => {
+          if (err) console.error('订阅失败:', err.message);
+        });
+      });
+
+      mqttClient.on('reconnect', () => {
+        if (!manualDisconnect) setMQTTButtonState('connecting');
+      });
+
+      mqttClient.on('message', (_t, payload) => {
+        try {
+          const d = JSON.parse(payload.toString());
+          const wgsLat = Number(d.lat);
+          const wgsLng = Number(d.lng);
+          if (Number.isNaN(wgsLat) || Number.isNaN(wgsLng)) return;
+
+          const [gcjLat, gcjLng] = wgs84ToGcj02(wgsLat, wgsLng);
+          const lngLat = [gcjLng, gcjLat];
+
+          if (currentMode === 'live') {
+            updateTelemetryCards(d);
+            if (map && liveMarker) {
+              liveMarker.setPosition(lngLat);
+              liveMarker.show();
+              if (autoFollow) {
+                map.setCenter(lngLat);
+              }
+              applySpeedAutoZoom(d.speed, lngLat);
+            }
+            reverseGeocode(gcjLat, gcjLng, false);
+          }
+        } catch (e) {
+          console.warn('MQTT 消息非合法 JSON:', payload.toString());
+        }
+      });
+
+      mqttClient.on('error', (err) => {
+        console.warn('MQTT 连接异常:', err);
+        if (!manualDisconnect) setMQTTButtonState('disconnected');
+      });
+
+      mqttClient.on('close', () => {
+        setMQTTButtonState('disconnected');
+      });
+    }
+
+    function disconnectMQTT() {
+      manualDisconnect = true;
+      if (mqttClient) {
+        mqttClient.end(true);
+        mqttClient = null;
+      }
+      setMQTTButtonState('disconnected');
+    }
+
+    // ==========================================
+    // 6. Supabase 轨迹回放逻辑（含时间范围过滤）
+    // ==========================================
+    async function loadAndPlay() {
+      const deviceId = document.getElementById('deviceId').value.trim();
+      const startVal = document.getElementById('startTime').value;
+      const endVal = document.getElementById('endTime').value;
+
+      if (!deviceId) {
+        document.getElementById('addressText').innerHTML = '<span class="error-text">请输入设备 ID</span>';
+        return;
+      }
+
+      let startSec = null;
+      let endSec = null;
+      if (startVal) {
+        startSec = Math.floor(new Date(startVal).getTime() / 1000);
+      }
+      if (endVal) {
+        endSec = Math.floor(new Date(endVal).getTime() / 1000) + 59;
+      }
+      if (startSec !== null && endSec !== null && startSec > endSec) {
+        document.getElementById('addressText').innerHTML = '<span class="error-text">开始时间不能晚于结束时间</span>';
+        return;
+      }
+
+      if (replayTimer) {
+        clearInterval(replayTimer);
+        replayTimer = null;
+      }
+      isPaused = false;
+      document.getElementById('btn-playpause').style.display = 'none';
+      document.getElementById('btn-replay').style.display = 'none';
+      document.getElementById('speedSelect').style.display = 'none';
+      document.getElementById('replayBar').style.display = 'none';
+
+      if (replayPolyline && map) map.remove(replayPolyline);
+      if (replayMarker && map) map.remove(replayMarker);
+      replayPolyline = null;
+      replayMarker = null;
+
+      document.getElementById('addressText').textContent = '正在查询轨迹数据...';
+
+      const filters = [`device_id=eq.${encodeURIComponent(deviceId)}`];
+      if (startSec !== null && endSec !== null) {
+        filters.push(`and=(gps_ts.gte.${startSec},gps_ts.lte.${endSec})`);
+      } else if (startSec !== null) {
+        filters.push(`gps_ts=gte.${startSec}`);
+      } else if (endSec !== null) {
+        filters.push(`gps_ts=lte.${endSec}`);
+      }
+
+      const url = `${SUPABASE_URL}/rest/v1/gps_tracks?${filters.join('&')}&select=*&order=gps_ts.asc`;
+
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Authorization': `Bearer ${SUPABASE_KEY}`,
+            'Content-Type': 'application/json'
+          }
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          document.getElementById('addressText').innerHTML = `<span class="error-text">查询失败 (${res.status}): ${errText}</span>`;
+          return;
+        }
+
+        const data = await res.json();
+        if (!Array.isArray(data) || data.length === 0) {
+          document.getElementById('addressText').innerHTML = '<span class="error-text">该时间段内未查到轨迹记录</span>';
+          return;
+        }
+
+        replayTrackData = data.filter(p => !Number.isNaN(Number(p.lat)) && !Number.isNaN(Number(p.lng)));
+        if (replayTrackData.length === 0) {
+          document.getElementById('addressText').innerHTML = '<span class="error-text">查询到的记录缺少有效经纬度</span>';
+          return;
+        }
+
+        replayLngLats = replayTrackData.map(p => {
+          const [gcjLat, gcjLng] = wgs84ToGcj02(Number(p.lat), Number(p.lng));
+          return [gcjLng, gcjLat];
+        });
+
+        replayPolyline = new AMap.Polyline({
+          path: replayLngLats,
+          strokeColor: '#16a34a',
+          strokeWeight: 5,
+          strokeOpacity: 0.9,
+          zIndex: 50,
+          map: map
+        });
+
+        replayMarker = createPinMarker(replayLngLats[0], 'replay', `回放设备 ${deviceId}`);
+
+        if (replayLngLats.length === 1) {
+          map.setZoomAndCenter(16, replayLngLats[0]);
+        } else {
+          map.setFitView([replayPolyline]);
+        }
+
+        const slider = document.getElementById('seekSlider');
+        slider.max = replayLngLats.length - 1;
+        slider.value = 0;
+        document.getElementById('replayBar').style.display = 'flex';
+        if (map) map.resize();
+
+        showReplayPoint(0, true);
+
+        if (replayLngLats.length > 1) {
+          document.getElementById('btn-playpause').style.display = 'inline-block';
+          document.getElementById('btn-playpause').textContent = '暂停';
+          document.getElementById('btn-replay').style.display = 'inline-block';
+          document.getElementById('speedSelect').style.display = 'inline-block';
+          startReplayTimer();
+        }
+      } catch (err) {
+        console.error(err);
+        document.getElementById('addressText').innerHTML = `<span class="error-text">请求异常：${err.message}</span>`;
+      }
+    }
+
+    function showReplayPoint(idx, forceGeocode = false) {
+      if (idx < 0 || idx >= replayLngLats.length || !replayMarker) return;
+      replayIndex = idx;
+      const p = replayTrackData[idx];
+      const lngLat = replayLngLats[idx];
+
+      replayMarker.setPosition(lngLat);
+      if (autoFollow && map) {
+        map.setCenter(lngLat);
+      }
+      applySpeedAutoZoom(p.speed, lngLat);
+
+      document.getElementById('progressText').textContent = `${idx + 1} / ${replayLngLats.length}`;
+      document.getElementById('seekSlider').value = idx;
+
+      updateTelemetryCards(p);
+      reverseGeocode(lngLat[1], lngLat[0], forceGeocode);
+    }
+
+    function startReplayTimer() {
+      if (replayTimer) clearInterval(replayTimer);
+      replayTimer = setInterval(() => {
+        if (isPaused) return;
+        if (replayIndex + 1 >= replayLngLats.length) {
+          clearInterval(replayTimer);
+          replayTimer = null;
+          document.getElementById('btn-playpause').textContent = '重播';
+          reverseGeocode(replayLngLats[replayIndex][1], replayLngLats[replayIndex][0], true);
+          return;
+        }
+        showReplayPoint(replayIndex + 1, false);
+      }, replayStepMs);
+    }
+
+    function togglePlayPause() {
+      if (replayLngLats.length <= 1) return;
+      if (replayIndex >= replayLngLats.length - 1 && !replayTimer) {
+        replayTrack();
+        return;
+      }
+      isPaused = !isPaused;
+      document.getElementById('btn-playpause').textContent = isPaused ? '继续' : '暂停';
+      if (!isPaused && !replayTimer) {
+        startReplayTimer();
+      }
+    }
+
+    function replayTrack() {
+      if (replayLngLats.length === 0) return;
+      isPaused = false;
+      document.getElementById('btn-playpause').textContent = '暂停';
+      showReplayPoint(0, true);
+      if (replayLngLats.length > 1) {
+        startReplayTimer();
+      }
+    }
+
+    function changeSpeed() {
+      replayStepMs = Number(document.getElementById('speedSelect').value);
+      if (replayTimer && !isPaused) {
+        startReplayTimer();
+      }
+    }
+
+    function onSeek(val) {
+      const idx = Number(val);
+      isPaused = true;
+      document.getElementById('btn-playpause').textContent = '继续';
+      showReplayPoint(idx, true);
+    }
+  </script>
+</body>
+</html>
